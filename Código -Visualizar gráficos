@@ -1,0 +1,198 @@
+import tkinter as tk 
+from tkinter import ttk 
+import matplotlib.pyplot as plt 
+import numpy as np 
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg 
+
+BG    = "#1a0933" 
+CAMPO = "#3a2270" 
+BOTON = "#6c3fc5" 
+BLANC = "#ffffff" 
+GRIS  = "#9b89b8" 
+ROJO  = "#ff6b6b" 
+VERDE = "#6bff6b" 
+AZUL  = "#4a90d9" 
+
+MESES_ORDEN = ["Enero","Febrero","Marzo","Abril","Mayo","Junio", 
+               "Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"] 
+# ════════════════════════════════════════ 
+# ENTIDAD - HistorialVentas 
+# ════════════════════════════════════════ 
+class HistorialVentas: 
+    """Entidad - provee ventas para graficar.""" 
+    def __init__(self, ventas: list = None): 
+        self.__ventas = ventas or [] 
+  
+   def ObtenerVentas(self) -> list: 
+        return self.__ventas 
+# ════════════════════════════════════════ 
+# CONTROL - VisualizarGrafica 
+# ════════════════════════════════════════ 
+class CC_VisualizarGrafica: 
+    """Control - consulta historial y prepara datos.""" 
+    def __init__(self, historial: HistorialVentas): 
+        self.historial     = historial 
+        self.datos_grafico = None 
+
+    def BuscarDatos(self) -> tuple[bool, str, list]: 
+        ventas = self.historial.ObtenerVentas() 
+        if not ventas: 
+            return False, "No hay datos históricos disponibles para graficar", [] 
+        return True, "OK", ventas 
+
+    def GraficarDatos(self, ventas: list) -> tuple[bool, str]: 
+        # Ordenar por mes 
+        ventas_ord = sorted(ventas, 
+                            key=lambda v: MESES_ORDEN.index(v["mes"]) 
+                            if v["mes"] in MESES_ORDEN else 99) 
+
+        meses  = [v["mes"] for v in ventas_ord] 
+        montos = [float(v["monto"]) for v in ventas_ord] 
+        año    = ventas_ord[0].get("año", "") 
+        x      = np.array(range(len(montos)), dtype=float) 
+        y      = np.array(montos, dtype=float) 
+
+        # Línea de tendencia (regresión manual) 
+        n      = len(x) 
+        sum_x  = sum(x) 
+        sum_y  = sum(y) 
+        sum_xy = sum(x[i] * y[i] for i in range(n)) 
+        sum_x2 = sum(x[i] ** 2   for i in range(n)) 
+
+        m         = (n * sum_xy - sum_x * sum_y) / (n * sum_x2 - sum_x ** 2) 
+        b         = (sum_y - m * sum_x) / n 
+        tendencia = np.array([m * xi + b for xi in x]) 
+
+        self.datos_grafico = { 
+            "meses":     meses, 
+            "montos":    montos, 
+            "x":         x, 
+            "tendencia": tendencia, 
+            "año":       año 
+        } 
+        return True, "OK" 
+# ════════════════════════════════════════ 
+# INTERFAZ - UI_VisualizarGrafica 
+# ════════════════════════════════════════ 
+class UI_VisualizarGrafica: 
+    """Interfaz - gráfico de dispersión con tendencia histórica.""" 
+    def __init__(self, root: tk.Tk, control: CC_VisualizarGrafica): 
+        self.root    = root 
+        self.control = control 
+        self.root.title("Ver Gráficas Históricas") 
+        self.root.geometry("780x580") 
+        self.root.configure(bg=BG) 
+        self.root.resizable(True, True) 
+        self._centrar_ventana() 
+        self._construir_ui() 
+
+    def _centrar_ventana(self): 
+        self.root.update_idletasks() 
+        w, h = 780, 580 
+        x = (self.root.winfo_screenwidth()  - w) // 2 
+        y = (self.root.winfo_screenheight() - h) // 2 
+        self.root.geometry(f"{w}x{h}+{x}+{y}") 
+
+    def _construir_ui(self): 
+        # Encabezado 
+        frame_top = tk.Frame(self.root, bg=BG) 
+        frame_top.pack(fill="x", padx=20, pady=(20, 4)) 
+        tk.Button(frame_top, text="←", font=("Arial", 12), bg=CAMPO, 
+                  fg=GRIS, bd=0, cursor="hand2", 
+                  command=self.root.destroy).pack(side="left", padx=(0, 10)) 
+        tk.Label(frame_top, text="Ver Gráficas Históricas", 
+                 font=("Arial", 16, "bold"), bg=BG, fg=BLANC).pack(side="left") 
+
+        # Controles (Refrescar) 
+        frame_ctrl = tk.Frame(self.root, bg=BG) 
+        frame_ctrl.pack(fill="x", padx=20, pady=(6, 0)) 
+     
+        tk.Button(frame_ctrl, text="🔄 Refrescar", font=("Arial", 10), 
+                  bg=BOTON, fg=BLANC, bd=0, cursor="hand2", padx=10, pady=4, 
+                  activebackground="#5a32a3", activeforeground=BLANC, 
+                  command=self.SolicitarGrafico).pack(side="right", padx=(15, 0)) 
+
+        # Leyenda 
+        frame_leyenda = tk.Frame(self.root, bg=BG) 
+        frame_leyenda.pack(fill="x", padx=20, pady=(4,0)) 
+
+        tk.Label(frame_leyenda, text="█ Ventas", 
+                 font=("Arial", 10), bg=BG, fg="#6c3fc5").pack(side="left", padx=(0,12)) 
+        tk.Label(frame_leyenda, text="● Ventas reales", 
+                 font=("Arial", 10), bg=BG, fg=AZUL).pack(side="left", padx=(0,12)) 
+        tk.Label(frame_leyenda, text="— Tendencia histórica", 
+                 font=("Arial", 10), bg=BG, fg=ROJO).pack(side="left") 
+
+        # Mensaje 
+        self.lbl_msg = tk.Label(self.root, text="", font=("Arial", 10), 
+                                 bg=BG, fg=ROJO, wraplength=660) 
+        self.lbl_msg.pack(pady=2) 
+
+        # Área gráfico 
+        self.frame_grafico = tk.Frame(self.root, bg=BG) 
+        self.frame_grafico.pack(fill="both", expand=True, padx=20, pady=(0,10)) 
+
+        self.SolicitarGrafico() 
+
+    def SolicitarGrafico(self): 
+        exito, msg, ventas = self.control.BuscarDatos() 
+        if not exito: 
+            self.MostrarMensaje(msg) 
+            return 
+
+        self.control.GraficarDatos(ventas) 
+        self.dibujarGrafico() 
+
+    def dibujarGrafico(self): 
+        for w in self.frame_grafico.winfo_children(): 
+            w.destroy() 
+
+        datos = self.control.datos_grafico 
+        if not datos: 
+            return 
+
+        plt.style.use("dark_background") 
+        fig, ax = plt.subplots(figsize=(6.8, 4.2)) 
+        fig.patch.set_facecolor("#1a0933") 
+        ax.set_facecolor("#2d1b5e") 
+
+        x      = datos["x"] 
+        montos = datos["montos"] 
+        mc     = [m[:3] for m in datos["meses"]] 
+
+        ax.scatter(x, montos, color=AZUL, s=80, zorder=5, label="Ventas reales")
+
+        ax.plot(x, datos["tendencia"], color=ROJO, linewidth=2, 
+                linestyle="-", label="Tendencia histórica", zorder=4) 
+
+        ax.set_xticks(x) 
+        ax.set_xticklabels(mc, rotation=45, ha="right", fontsize=8) 
+        ax.set_title(f"Gráfica histórica de ventas — {datos['año']}", 
+                     color=BLANC, fontsize=13, pad=10) 
+        ax.set_xlabel("Mes", color=GRIS, fontsize=10) 
+        ax.set_ylabel("Monto ($)", color=GRIS, fontsize=10) 
+        ax.tick_params(colors=GRIS) 
+        ax.legend(facecolor="#2d1b5e", edgecolor="#4e3490", labelcolor=BLANC) 
+
+        for spine in ax.spines.values(): 
+            spine.set_edgecolor("#4e3490") 
+
+        fig.tight_layout() 
+
+        canvas = FigureCanvasTkAgg(fig, master=self.frame_grafico) 
+        canvas.draw() 
+        canvas.get_tk_widget().pack(fill="both", expand=True) 
+        plt.close(fig) 
+
+        self.MostrarGraficos() 
+
+    def MostrarGraficos(self): 
+        self.lbl_msg.config(text="✅ Gráfica renderizada", fg=VERDE) 
+
+    def MostrarMensaje(self, mensaje: str): 
+        for w in self.frame_grafico.winfo_children(): 
+            w.destroy() 
+        tk.Label(self.frame_grafico, text=f"📊\n\n{mensaje}", 
+                 font=("Arial", 13), bg=BG, fg=GRIS, 
+                 justify="center").pack(expand=True) 
+        self.lbl_msg.config(text="", fg=ROJO) 
